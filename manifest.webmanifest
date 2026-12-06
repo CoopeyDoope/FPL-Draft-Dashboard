@@ -1,0 +1,16 @@
+{
+  "name": "FPL Draft H2H",
+  "short_name": "Draft H2H",
+  "description": "Live head-to-head scores, tables and stats for our FPL Draft league.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#16021c",
+  "theme_color": "#16021c",
+  "icons": [
+    {"src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}
