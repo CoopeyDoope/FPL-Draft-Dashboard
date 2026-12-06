@@ -700,7 +700,6 @@ function stepOf(v, lo, hi) {
   return hi > lo ? Math.min(HEAT.length - 1, Math.floor((v - lo) / (hi - lo) * HEAT.length)) : 3;
 }
 const REDUCED = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-const STATUS_TXT = { i: "Injured", d: "Doubtful", s: "Suspended", u: "Unavailable", n: "Not available" };
 const sv = (extra) => ({ viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.9, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true, ...extra });
 const I = {
   refresh: /* @__PURE__ */ React.createElement("svg", { ...sv({ strokeWidth: 2.2 }) }, /* @__PURE__ */ React.createElement("path", { d: "M1 4v6h6M23 20v-6h-6" }), /* @__PURE__ */ React.createElement("path", { d: "M20.49 9A9 9 0 005.64 5.64L1 10m22 4l-4.64 4.36A9 9 0 013.51 15" })),
@@ -1059,8 +1058,6 @@ function App() {
   const [tableSeg, setTableSeg] = useState("h2h");
   const [recSeg, setRecSeg] = useState("records");
   const [marketSeg, setMarketSeg] = useState("waivers");
-  const [faPos, setFaPos] = useState(0);
-  const [faSort, setFaSort] = useState("season");
   const [draftSel, setDraftSel] = useState(null);
   const [profile, setProfile] = useState(null);
   const [seasonProg, setSeasonProg] = useState(null);
@@ -1251,7 +1248,7 @@ function App() {
   }, []);
   useEffect(() => {
     if (loading || error) return;
-    if (tab === "market") ensureMarket(["tx", "trades", "es"]);
+    if (tab === "market") ensureMarket(["tx", "trades"]);
     if (tab === "draft") ensureMarket(["choices", "es"]);
   }, [tab, loading, error, ensureMarket]);
   useEffect(() => {
@@ -1666,10 +1663,12 @@ function App() {
   const waivers = useMemo(() => {
     const tx = market.tx?.data;
     if (!tx) return null;
-    return tx.filter((t) => t.result === "a" && (t.added || t.dropped)).map((t) => {
-      const lid = toLid(t.entry), ev = t.event || 1;
-      const fy = t.added ? ptsForOwner(lid, t.added, ev) : { pts: 0, gws: 0 };
-      return { id: t.id, lid, ev, kind: t.kind, added: t.added, dropped: t.dropped, forYou: fy.pts, held: fy.gws, since: t.dropped ? rawPts(t.dropped, ev) : 0 };
+    const elIn = (t) => t.element_in ?? (typeof t.added === "number" ? t.added : null);
+    const elOut = (t) => t.element_out ?? (typeof t.dropped === "number" ? t.dropped : null);
+    return tx.filter((t) => t.result === "a" && (elIn(t) || elOut(t))).map((t) => {
+      const lid = toLid(t.entry), ev = t.event || 1, added = elIn(t), dropped = elOut(t);
+      const fy = added ? ptsForOwner(lid, added, ev) : { pts: 0, gws: 0 };
+      return { id: t.id, lid, ev, kind: t.kind, added, dropped, forYou: fy.pts, held: fy.gws, since: dropped ? rawPts(dropped, ev) : 0 };
     }).sort((a, b) => b.ev - a.ev || (b.id || 0) - (a.id || 0));
   }, [market.tx, teamCache, lidByEntryId, liveGws, maxGw]);
   const trades = useMemo(() => {
@@ -1732,16 +1731,6 @@ function App() {
     const lo = Math.min(...rows.map((r) => r.season)), hi = Math.max(...rows.map((r) => r.season));
     return { rows, steal, bust, hauls, order, rounds, lo, hi, hasOwners: !!market.es?.data };
   }, [market.choices, market.es, ownerOf, teamCache, league, lidByEntryId]);
-  const freeAgents = useMemo(() => {
-    const es = market.es?.data;
-    if (!es) return null;
-    const recent = season.gws.slice(-3);
-    return es.filter((s) => !s.owner).map((s) => {
-      const el = els.get(s.element);
-      if (!el) return null;
-      return { id: s.element, el, wv: s.status === "w", season: seasonPts(s.element), last3: recent.reduce((t, g) => t + (liveData[g]?.[s.element]?.total_points || 0), 0) };
-    }).filter(Boolean);
-  }, [market.es, liveData, bootstrap, season]);
   function sideData(lid, ev, score) {
     const e = mgr(lid), base = { e, idx: ci(lid), name: displayName(e), score };
     if (e && isAvg(e)) return { ...base, status: "avg" };
@@ -1793,7 +1782,7 @@ function App() {
   function doRefresh() {
     resetProxy();
     loadData(true);
-    if (tab === "market") ensureMarket(["tx", "trades", "es"], true);
+    if (tab === "market") ensureMarket(["tx", "trades"], true);
     if (tab === "draft") ensureMarket(["es"], true);
   }
   if (loading) return /* @__PURE__ */ React.createElement(Boot, null);
@@ -2042,20 +2031,9 @@ function App() {
       return /* @__PURE__ */ React.createElement("div", { className: "trade", key: t.id }, /* @__PURE__ */ React.createElement("div", { className: "trade-h" }, /* @__PURE__ */ React.createElement("span", null, /* @__PURE__ */ React.createElement("b", null, "Gameweek ", t.ev), t.ev > maxGw ? " (takes effect)" : ""), /* @__PURE__ */ React.createElement("span", null, verdict)), /* @__PURE__ */ React.createElement("div", { className: "trade-sides" }, sideEl(t.a, diff > 0), sideEl(t.b, diff < 0)));
     }), /* @__PURE__ */ React.createElement("p", { className: "note" }, "Each side shows the players it received and the points they've scored for that manager in the scoring XI since the trade."));
   }
-  function renderFreeAgents() {
-    const st = marketState("es");
-    if (st === "loading") return /* @__PURE__ */ React.createElement("p", { className: "empty" }, "Loading the player pool\u2026");
-    if (st === "err") return /* @__PURE__ */ React.createElement("div", { className: "empty" }, "Couldn't load player ownership.", /* @__PURE__ */ React.createElement("br", null), retryMarket(["es"]));
-    const list = freeAgents.filter((p) => !faPos || p.el.element_type === faPos).sort((a, b) => faSort === "season" ? b.season - a.season || b.last3 - a.last3 : b.last3 - a.last3 || b.season - a.season).slice(0, 30);
-    const last3Label = season.gws.length ? `GW${season.gws.slice(-3)[0]}\u2013${season.gws[season.gws.length - 1]}` : "Last 3";
-    return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { className: "controls" }, /* @__PURE__ */ React.createElement("div", { className: "filters", role: "group", "aria-label": "Position" }, [[0, "All"], [1, "GKP"], [2, "DEF"], [3, "MID"], [4, "FWD"]].map(([k, l]) => /* @__PURE__ */ React.createElement("button", { key: k, className: "fchip", "aria-pressed": faPos === k, onClick: () => setFaPos(k) }, l)))), /* @__PURE__ */ React.createElement("div", { className: "controls" }, /* @__PURE__ */ React.createElement("span", { className: "wdl" }, freeAgents.length, " unowned players"), /* @__PURE__ */ React.createElement(Seg, { sm: true, items: [["season", "Season"], ["last3", "Last 3"]], value: faSort, onChange: setFaSort, label: "Sort by" })), seasonProg && faSort === "last3" && seasonNote, list.length === 0 && /* @__PURE__ */ React.createElement("p", { className: "empty" }, "No unowned players in this position."), list.map((p, i) => {
-      const stx = p.el.status && p.el.status !== "a" ? p.el.status : null;
-      return /* @__PURE__ */ React.createElement("div", { className: "li", key: p.id, title: p.el.news || void 0 }, /* @__PURE__ */ React.createElement("span", { className: "rk" }, i + 1), /* @__PURE__ */ React.createElement("span", { style: { minWidth: 0 } }, /* @__PURE__ */ React.createElement("span", { className: "t" }, stx && /* @__PURE__ */ React.createElement("i", { className: "st " + stx, "aria-label": STATUS_TXT[stx] || "Flagged" }), /* @__PURE__ */ React.createElement("span", null, p.el.web_name)), /* @__PURE__ */ React.createElement("span", { className: "s" }, pMeta(p.id), " \xB7 form ", p.el.form || "0.0", " \xB7 ", p.last3, " in ", last3Label, p.wv ? " \xB7 on waivers" : "", stx && p.el.news ? " \xB7 " + p.el.news : "")), /* @__PURE__ */ React.createElement("span", { className: "r" }, faSort === "season" ? p.season : p.last3, /* @__PURE__ */ React.createElement("small", null, faSort === "season" ? "season" : "last 3")));
-    }));
-  }
   function renderMarketTab() {
-    const title = marketSeg === "waivers" ? "Waivers" : marketSeg === "trades" ? "Trades" : "Free agents";
-    return /* @__PURE__ */ React.createElement("section", { className: "sec" }, /* @__PURE__ */ React.createElement("div", { className: "sec-h" }, /* @__PURE__ */ React.createElement("h2", null, title)), /* @__PURE__ */ React.createElement(Seg, { items: [["waivers", "Waivers"], ["trades", "Trades"], ["fa", "Free agents"]], value: marketSeg, onChange: setMarketSeg, label: "Market view" }), marketSeg === "waivers" && renderWaivers(), marketSeg === "trades" && renderTrades(), marketSeg === "fa" && renderFreeAgents());
+    const title = marketSeg === "waivers" ? "Waivers" : "Trades";
+    return /* @__PURE__ */ React.createElement("section", { className: "sec" }, /* @__PURE__ */ React.createElement("div", { className: "sec-h" }, /* @__PURE__ */ React.createElement("h2", null, title)), /* @__PURE__ */ React.createElement(Seg, { items: [["waivers", "Waivers"], ["trades", "Trades"]], value: marketSeg, onChange: setMarketSeg, label: "Market view" }), marketSeg === "waivers" && renderWaivers(), marketSeg === "trades" && renderTrades());
   }
   function renderDraftTab() {
     const st = marketState("choices");
